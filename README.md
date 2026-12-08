@@ -15,18 +15,20 @@ Read-only дашборд Streamlit по таблице «TanquarAI_Survey»: ML/
 
 1. В Google Cloud создать проект и включить **Google Sheets API**.
 2. Создать service account (роли не нужны) и ключ в формате JSON.
-3. Сохранить ключ как `.secrets/service_account.json` (папка в `.gitignore`).
+3. Перенести поля JSON-ключа в `.env` (шаблон — `.env.example`, файл в `.gitignore`): каждое поле — переменная в верхнем регистре (`TYPE`, `PROJECT_ID`, `PRIVATE_KEY`, `CLIENT_EMAIL`, …). `PRIVATE_KEY` — в двойных кавычках, с `
+` вместо переносов строк.
 4. Поделиться таблицей с email service account с ролью «Читатель».
 
 Приложение запрашивает только scope `spreadsheets.readonly`.
+
+На Streamlit Cloud `.env` нет: те же ключи вставить в **Manage app → Settings → Secrets** в TOML-формате (`PRIVATE_KEY = "..."`). Приложение читает переменные окружения, затем `.env`, затем `st.secrets`.
 
 ## Переменные окружения (необязательные)
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
 | `SPREADSHEET_ID` | ID таблицы | текущая таблица (см. `src/config.py`) |
-| `GOOGLE_SERVICE_ACCOUNT_FILE` | путь к ключу | `.secrets/service_account.json` |
-| `CACHE_TTL_SECONDS` | интервал обновления кэша | `600` |
+| `CACHE_TTL_SECONDS` | время жизни кэша данных из таблицы, сек | `600` |
 
 ## Как добавлять записи
 

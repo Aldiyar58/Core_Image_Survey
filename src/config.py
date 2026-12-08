@@ -1,12 +1,43 @@
-"""Settings from environment variables and the spreadsheet schema (names as in the source)."""
+"""Settings from environment variables / .env / Streamlit secrets, and the spreadsheet schema."""
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 ROOT = Path(__file__).resolve().parents[1]
+# Locally the values come from .env; real environment variables win over it.
+load_dotenv(ROOT / ".env", override=False)
+
+# Fields of a Google service account key, as stored in the JSON file (env names are the upper-case form).
+SERVICE_ACCOUNT_FIELDS = [
+    "type", "project_id", "private_key_id", "private_key", "client_email", "client_id", "auth_uri",
+    "token_uri", "auth_provider_x509_cert_url", "client_x509_cert_url", "universe_domain"]
+
+
+def setting(name: str) -> str:
+    """Environment variable, else a top-level Streamlit secret (Streamlit Cloud), else ''."""
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        import streamlit as st
+
+        return str(st.secrets.get(name, "") or "")
+    except Exception:  # no secrets.toml, or not running under Streamlit
+        return ""
+
+
+def service_account_info() -> dict[str, str]:
+    """Service account key assembled from TYPE, PROJECT_ID, PRIVATE_KEY, ... variables."""
+    info = {field: setting(field.upper()) for field in SERVICE_ACCOUNT_FIELDS}
+    # A one-line PRIVATE_KEY may carry literal "\n" sequences instead of line breaks.
+    info["private_key"] = info["private_key"].replace("\\n", "\n")
+    return {k: v for k, v in info.items() if v}
+
+
 # `or` so that an empty variable (as in .env.example) falls back to the default instead of replacing it.
-SPREADSHEET_ID = os.getenv("SPREADSHEET_ID") or "13arjK8GOl3bQJrAnsBzM_qPlNQyN6wJDrJVTFMKzmRQ"
-KEY_FILE = Path(os.getenv("GOOGLE_SERVICE_ACCOUNT_FILE") or ROOT / ".secrets" / "service_account.json")
-CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS") or "600")
+SPREADSHEET_ID = setting("SPREADSHEET_ID") or "13arjK8GOl3bQJrAnsBzM_qPlNQyN6wJDrJVTFMKzmRQ"
+CACHE_TTL_SECONDS = int(setting("CACHE_TTL_SECONDS") or "600")
 
 # key -> (tab title, ID column, required columns)
 SHEETS = {

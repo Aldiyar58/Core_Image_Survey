@@ -15,11 +15,9 @@ def test_empty_environment_values_fall_back_to_defaults(monkeypatch):
     # .env.example ships 'SPREADSHEET_ID=' with no value.
     monkeypatch.setenv("SPREADSHEET_ID", "")
     monkeypatch.setenv("CACHE_TTL_SECONDS", "")
-    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_FILE", "")
     try:
         reloaded = importlib.reload(config)
         assert reloaded.SPREADSHEET_ID and reloaded.CACHE_TTL_SECONDS == 600
-        assert reloaded.KEY_FILE.name == "service_account.json"
     finally:
         monkeypatch.undo()
         importlib.reload(config)
@@ -94,9 +92,8 @@ def test_fixture_has_no_reference_issues(data):
     assert not {i["Check"] for i in find_issues(data)} & {"Unknown reference", "Duplicate ID"}
 
 
-def test_fetch_uses_readonly_scope_and_reads_all_tabs(monkeypatch, tmp_path):
-    key = tmp_path / "key.json"
-    key.write_text("{}")
+def test_fetch_uses_readonly_scope_and_reads_all_tabs(monkeypatch):
+    key = {"private_key": "k", "client_email": "a@b", "token_uri": "x"}
     seen = {}
 
     class Tab:
@@ -109,20 +106,35 @@ def test_fetch_uses_readonly_scope_and_reads_all_tabs(monkeypatch, tmp_path):
         def open_by_key(self, _):
             return type("Book", (), {"worksheets": lambda self: [Tab()]})()
 
-    def fake(filename, scopes):
+    def fake(info, scopes):
         seen["scopes"] = scopes
         return Client()
 
-    monkeypatch.setattr(google_sheets.gspread, "service_account", fake)
+    monkeypatch.setattr(google_sheets.gspread, "service_account_from_dict", fake)
     assert google_sheets.fetch_raw("id", key) == {"T": [["ID"], ["P001"]]}
     assert seen["scopes"] == ["https://www.googleapis.com/auth/spreadsheets.readonly"]
 
 
-def test_fetch_errors_are_safe(tmp_path):
-    with pytest.raises(google_sheets.DataLoadError, match="not found"):
-        google_sheets.fetch_raw("id", tmp_path / "absent.json")
-    bad = tmp_path / "bad.json"
-    bad.write_text("/{secret-content")
+def test_fetch_errors_are_safe(monkeypatch):
+    with pytest.raises(google_sheets.DataLoadError, match="PRIVATE_KEY, CLIENT_EMAIL"):
+        google_sheets.fetch_raw("id", {"token_uri": "x"})
+
+    def boom(info, scopes):
+        raise ValueError(info["private_key"])
+
+    monkeypatch.setattr(google_sheets.gspread, "service_account_from_dict", boom)
+    info = {"private_key": "secret-content", "client_email": "a@b", "token_uri": "x"}
     with pytest.raises(google_sheets.DataLoadError) as error:
-        google_sheets.fetch_raw("id", bad)
+        google_sheets.fetch_raw("id", info)
     assert "secret-content" not in str(error.value)
+
+
+def test_service_account_info_from_env(monkeypatch):
+    from src import config
+
+    for field in config.SERVICE_ACCOUNT_FIELDS:
+        monkeypatch.delenv(field.upper(), raising=False)
+    monkeypatch.setenv("CLIENT_EMAIL", "bot@x.iam")
+    monkeypatch.setenv("PRIVATE_KEY", r"-----BEGIN-----\nabc\n-----END-----\n")
+    info = config.service_account_info()
+    assert info == {"client_email": "bot@x.iam", "private_key": "-----BEGIN-----\nabc\n-----END-----\n"}

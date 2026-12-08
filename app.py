@@ -14,7 +14,7 @@ FILTERS = ["f_years", "f_papers", "f_tasks", "f_datasets"]
 
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner="Reading Google Sheets…")
 def load():
-    raw = google_sheets.fetch_raw(config.SPREADSHEET_ID, config.KEY_FILE)
+    raw = google_sheets.fetch_raw(config.SPREADSHEET_ID, config.service_account_info())
     return loader.build_dataset(raw), datetime.now()
 
 
