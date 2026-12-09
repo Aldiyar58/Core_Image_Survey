@@ -90,3 +90,13 @@ def test_pivot_shows_every_value(view):
     assert row["Fully supervised"] == "0.932 / 0.740"
     assert row["Semi-supervised"] == "0.931 / 0.751"
     assert list(pivot.columns[:2]) == ["Paper", "Model"]
+
+
+def test_facet_rows_keep_only_each_panels_own_rows():
+    data = pd.DataFrame({"Row": ["a", "b", "c", "a"], "Paper label": ["P1", "P1", "P2", "P1"]})
+    assert compare.facet_rows(data, "Paper label", ["c", "b", "a"]) == {"P1": ["b", "a"], "P2": ["c"]}
+
+
+def test_facet_rows_without_split_is_one_panel():
+    data = pd.DataFrame({"Row": ["a", "b"], "Paper label": ["P1", "P2"]})
+    assert compare.facet_rows(data, None, ["b", "a"]) == {None: ["b", "a"]}

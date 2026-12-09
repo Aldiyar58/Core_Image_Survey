@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest
 from src.data import google_sheets
 
 APP = str(Path(__file__).resolve().parents[1] / "app.py")
-PAGES = ["overview", "papers", "models", "data_labels", "performance", "compare", "gaps"]
+PAGES = ["overview", "papers", "tables", "models", "data_labels", "performance", "compare", "gaps"]
 
 
 @pytest.fixture(autouse=True)
@@ -161,3 +161,118 @@ def test_failed_refresh_keeps_previous_data(monkeypatch):
     assert not at.exception
     assert any("offline" in w.value for w in at.warning)
     assert at.metric
+
+
+def counting(monkeypatch, module, name):
+    calls, original = [], getattr(module, name)
+    monkeypatch.setattr(module, name, lambda *a, **k: calls.append(1) or original(*a, **k))
+    return calls
+
+
+def test_names_are_built_once_per_load(monkeypatch):
+    from src.analytics import labels
+    calls = counting(monkeypatch, labels, "label_maps")
+    at = open_page("overview")
+    at.sidebar.toggle(key="show_names").set_value(True).run()
+    at.switch_page("views/compare.py").run()
+    assert not at.exception and len(calls) == 1
+
+
+def test_comparison_view_is_cached_between_reruns(monkeypatch):
+    from src.analytics import compare
+    calls = counting(monkeypatch, compare, "comparison_view")
+    at = open_page("compare")
+    at.segmented_control(key="cmp_color").set_value("Paper").run()
+    at.segmented_control(key="cmp_split").set_value("Dataset").run()
+    assert not at.exception and len(calls) == 1
+
+
+def test_sidebar_shows_load_time():
+    at = open_page("overview")
+    text = " ".join(c.value for c in at.sidebar.caption)
+    assert "Last successful load" in text and "loaded in" in text
+
+
+SHEET_COLUMNS = {"papers": "Authors", "datasets": "Dataset name", "features": "Feature_ID", "labels": "Label_ID",
+                 "models": "Backbone", "configs": "Optimizer", "metrics": "Metric_ID"}
+
+
+def sheet_frame(at):
+    return frames(at)[-1]
+
+
+@pytest.mark.parametrize("sheet, column", SHEET_COLUMNS.items())
+def test_tables_page_shows_every_sheet(sheet, column):
+    at = open_page("tables")
+    at.segmented_control(key="tbl_sheet").set_value(sheet).run()
+    assert not at.exception and not at.error
+    assert column in sheet_frame(at).columns
+
+
+def test_tables_page_lists_sheets_with_row_counts():
+    at = open_page("tables")
+    options = at.segmented_control(key="tbl_sheet")
+    assert options.value == "papers"
+    assert "Feature extraction (1)" in options.options and "Label generation (1)" in options.options
+
+
+def test_tables_search_narrows_rows_and_reports_no_match():
+    at = open_page("tables")
+    at.segmented_control(key="tbl_sheet").set_value("models").run()
+    assert len(sheet_frame(at)) == 5
+    at.text_input(key="tbl_q:models").set_value("resnet").run()
+    assert list(sheet_frame(at)["Model_ID"]) == ["M003"]
+    count = len(at.dataframe)
+    at.text_input(key="tbl_q:models").set_value("no such text").run()
+    assert any("Nothing matches" in i.value for i in at.info) and len(at.dataframe) == count - 1
+
+
+def test_tables_can_ignore_sidebar_filters():
+    at = open_page("tables")
+    at.segmented_control(key="tbl_sheet").set_value("models").run()
+    assert "tbl_apply" not in [t.key for t in at.toggle]  # no sidebar filter -> nothing to switch off
+    at.sidebar.multiselect(key="f_papers").set_value(["P001"]).run()
+    assert len(sheet_frame(at)) == 2
+    at.toggle(key="tbl_apply").set_value(False).run()
+    assert not at.exception and len(sheet_frame(at)) == 5
+
+
+def figure_json(at, index=0):
+    import json
+    return json.loads(at.get("plotly_chart")[index].proto.spec)
+
+
+def test_split_by_paper_gives_each_panel_its_own_models():
+    at = open_page("compare")
+    at.segmented_control(key="cmp_split").set_value("Paper").run()
+    assert not at.exception
+    layout = figure_json(at)["layout"]
+    axes = {k: v for k, v in layout.items() if k.startswith("yaxis")}
+    rows = [axis["categoryarray"] for axis in axes.values()]
+    assert len(rows) == 2 and all(rows)
+    assert not set(rows[0]) & set(rows[1])  # no empty rows of the other paper's models
+    assert all(axis.get("matches") is None for axis in axes.values())
+
+
+def test_single_hyperparameter_value_is_text_not_a_chart():
+    at = open_page("models")
+    at.sidebar.multiselect(key="f_papers").set_value(["P001"])
+    at.multiselect(key="models_Pretrained").set_value(["FALSE"]).run()
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values.get("LR") == "1e-05" and values.get("Batch Size") == "16" and values.get("Epochs") == "500"
+    assert not at.get("plotly_chart")
+
+
+def test_single_result_panel_is_text_not_a_chart():
+    at = open_page("performance")
+    at.selectbox(key="perf_paper").set_value("P002").run()
+    assert not at.exception
+    assert any(m.value == "0.920" for m in at.metric)  # M004 with smoothing: alone in its group
+
+
+def test_compare_single_value_is_text_not_a_chart():
+    at = open_page("compare")
+    at.multiselect(key="cmp_models").set_value(["M005"]).run()
+    assert not at.exception
+    assert any(m.value == "0.791" for m in at.metric) and not at.get("plotly_chart")

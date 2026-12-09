@@ -12,6 +12,13 @@ PIVOT_BY = {"Training mode": "Traning_mode", "Dataset": "Dataset label", "Subset
             "Post-processing": "postprocessing", "Annotation": "Annotation source"}
 CONDITION_KEYS = [f"cmp_{column}" for column in compare.CONDITIONS]
 
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def comparison_view(tables, maps):
+    """Joined result rows; recomputed only when the filtered tables or the names change, not on every click."""
+    return compare.comparison_view(tables, maps)
+
+
 t = ui.tables()
 ui.page("Compare models", "How do models compare within and across papers, and how comparable are the numbers?",
         "Compare", "compare_arrows")
@@ -21,7 +28,7 @@ available = performance.available_metrics(t["metrics"])
 if not available:
     st.info("No numeric metric is reported for these records.", icon=":material/info:")
     st.stop()
-view = compare.comparison_view(t, st.session_state["labels"])
+view = comparison_view(t, st.session_state["labels"])
 
 
 def keep_valid(key: str, options: list) -> None:
@@ -94,18 +101,29 @@ with ui.block(f"{metric} by model", n, icon="scatter_plot"):
     split_by = right.segmented_control("Split by", list(SPLIT_BY), default="None", required=True, key="cmp_split")
     if plotted.empty:
         st.info(f"No {metric} values for this selection.", icon=":material/info:")
+    elif len(plotted) == 1:
+        only = plotted.iloc[0]
+        ui.single_value(metric, f"{only['value']:.3f}",
+                        f"{only['Model label']} · {only['Paper label']} · {only['Dataset label']} · "
+                        f"{only['Traning_mode']} · {only['Metric_ID']}")
     else:
         color, split = COLOR_BY[color_by], SPLIT_BY[split_by]
         data = plotted.copy()
-        # Row = model, with its paper underneath; models grouped by paper, best value first.
-        data["Row"] = data["Model label"] + "<br><sub>" + data["Paper label"] + "</sub>"
+        # Models grouped by paper, best value first.
+        own_rows = split == "Paper label"  # models never repeat across papers: a shared y axis is mostly empty
+        # Row = model, with its paper underneath (the panel title names the paper when split by paper).
+        data["Row"] = data["Model label"] if own_rows else (
+            data["Model label"] + "<br><sub>" + data["Paper label"] + "</sub>")
         best = data.groupby("Row")["value"].max()
         order = sorted(best.index, key=lambda r: (data.loc[data["Row"] == r, "Paper label"].iloc[0], -best[r]))
         many = view[color].nunique() > 3
+        panels = compare.facet_rows(data, split, order)
         figure = px.scatter(
             data, x="value", y="Row", color=color, symbol=color if many else None,
             color_discrete_map=ui.color_map(view[color]), symbol_map=ui.symbol_map(view[color]) if many else None,
-            facet_col=split, facet_col_wrap=3 if split else 0, category_orders={"Row": order},
+            facet_col=split, facet_col_wrap=min(3, len(panels)) if split else 0,
+            facet_col_spacing=0.25 if own_rows else 0.03,
+            category_orders={"Row": order, **({split: list(panels)} if split else {})},
             text=data["value"].map("{:.3f}".format) if len(data) <= 30 else None,
             hover_name="Model label",
             hover_data={"Row": False, "Metric_ID": True, "Paper label": True, "Dataset label": True,
@@ -122,8 +140,23 @@ with ui.block(f"{metric} by model", n, icon="scatter_plot"):
         figure.update_xaxes(range=[max(0, low - 0.05), min(1.02, high + 0.07)], title=metric)
         figure.update_yaxes(title=None)
         figure.for_each_annotation(lambda a: a.update(text=a.text.split("=")[-1]))
-        facets = data[split].nunique() if split else 1
-        ui.show(figure, height=110 + 66 * len(order) * ((facets + 2) // 3))
+        if own_rows:
+            figure.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.2, x=0))  # clear of titles
+            # Each panel's axis lists only the rows its points sit on (traces know their axis).
+            figure.update_yaxes(matches=None, showticklabels=True)
+            on_axis = {}
+            for trace in figure.data:
+                on_axis.setdefault(trace.yaxis, set()).update(trace.y)
+            for axis, rows in on_axis.items():
+                own = [r for r in order if r in rows]
+                # Half a row of headroom at each end so value labels above/below the edge rows are not cut.
+                figure.layout["yaxis" + axis[1:]].update(categoryarray=own, categoryorder="array",
+                                                         range=[len(own) - 0.2, -0.8])
+            sizes = [len(rows) for rows in panels.values()]
+            lines = sum(max(sizes[i:i + 3]) for i in range(0, len(sizes), 3))
+        else:
+            lines = len(order) * ((len(panels) + 2) // 3)
+        ui.show(figure, height=110 + 66 * lines)
         st.caption("Each point is one reported result; nothing is averaged. Hover a point for its conditions.")
 
 with ui.block("Values by model and condition", f"{plotted['Model_ID'].nunique()} models with a {metric} value",

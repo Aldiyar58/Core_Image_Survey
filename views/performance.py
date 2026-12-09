@@ -59,6 +59,10 @@ with ui.block(f"{metric} within one study", f"{selected['value'].notna().sum()} 
         for panel in sorted(plotted["panel"].unique()):
             part = plotted[plotted["panel"] == panel].sort_values("value", ascending=False)
             st.markdown(f"**{panel}**")
+            if len(part) == 1:
+                only = part.iloc[0]
+                ui.single_value(metric, f"{only['value']:.3f}", f"{only['Model']} · {only['Metric_ID']} · {only['Notes']}")
+                continue
             figure = px.scatter(part, x="value", y="Model", text=part["value"].map("{:.3f}".format),
                                 hover_data=["Metric_ID", "Config_ID", "Notes"], color_discrete_sequence=[ui.accent()])
             figure.update_traces(marker_size=12, textposition="middle right")

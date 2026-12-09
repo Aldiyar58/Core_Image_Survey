@@ -111,3 +111,31 @@ def test_csv_round_trip(data):
     payload = survey.to_csv_bytes(data.tables["metrics"])
     back = pd.read_csv(io.BytesIO(payload), encoding="utf-8-sig", dtype=str, keep_default_na=False)
     assert back.equals(data.tables["metrics"].reset_index(drop=True))
+
+
+def test_search_rows_matches_any_cell_case_insensitive(data):
+    from src.analytics import labels
+    maps = labels.label_maps(data.tables)
+    models = data.tables["models"]
+    assert list(survey.search_rows(models, "resnet", maps)["Model_ID"]) == ["M003"]
+    assert survey.search_rows(models, "  ", maps).equals(models)
+    assert survey.search_rows(models, "no such text", maps).empty
+
+
+def test_search_rows_finds_ids_by_their_name(data):
+    from src.analytics import labels
+    maps = labels.label_maps(data.tables)
+    configs = data.tables["configs"]  # holds only Model_ID, not the model name
+    assert "M002" in set(survey.search_rows(configs, "vgg16", maps)["Model_ID"])
+    features = data.tables["features"]
+    assert len(survey.search_rows(features, "Serdoun", maps)) == 1  # paper name behind Paper_ID
+
+
+def test_record_fields_spells_out_ids_and_moves_blanks_last(data):
+    from src.analytics import labels
+    maps = labels.label_maps(data.tables)
+    record = data.tables["features"].iloc[0].to_dict()
+    filled, empty = survey.record_fields(record, maps)
+    assert ("Paper_ID", "P001 · Serdoun et al. (2026)") in filled
+    assert ("Method", "Color Histogram + Gabor") in filled
+    assert empty == ["Notes"]

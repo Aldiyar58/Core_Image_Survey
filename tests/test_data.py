@@ -92,27 +92,78 @@ def test_fixture_has_no_reference_issues(data):
     assert not {i["Check"] for i in find_issues(data)} & {"Unknown reference", "Duplicate ID"}
 
 
-def test_fetch_uses_readonly_scope_and_reads_all_tabs(monkeypatch):
-    key = {"private_key": "k", "client_email": "a@b", "token_uri": "x"}
-    seen = {}
+class FakeHttp:
+    """Sheets API stand-in that records every request."""
 
-    class Tab:
-        title = "T"
+    def __init__(self, tabs):
+        self.tabs, self.calls = tabs, []
 
-        def get_all_values(self):
-            return [["ID"], ["P001"]]
+    def fetch_sheet_metadata(self, spreadsheet_id, params=None):
+        self.calls.append(("metadata", spreadsheet_id, params))
+        return {"sheets": [{"properties": {"title": title}} for title in self.tabs]}
 
-    class Client:
-        def open_by_key(self, _):
-            return type("Book", (), {"worksheets": lambda self: [Tab()]})()
+    def values_batch_get(self, spreadsheet_id, ranges, params=None):
+        self.calls.append(("values", spreadsheet_id, list(ranges)))
+        # The API omits trailing empty cells and returns no "values" key for an empty tab.
+        return {"valueRanges": [{"values": self.tabs[t]} if self.tabs[t] else {} for t in self.tabs]}
 
-    def fake(info, scopes):
+
+def fake_client(monkeypatch, tabs):
+    http, seen = FakeHttp(tabs), {}
+
+    def connect(info, scopes):
         seen["scopes"] = scopes
-        return Client()
+        return type("Client", (), {"http_client": http})()
 
-    monkeypatch.setattr(google_sheets.gspread, "service_account_from_dict", fake)
-    assert google_sheets.fetch_raw("id", key) == {"T": [["ID"], ["P001"]]}
+    monkeypatch.setattr(google_sheets.gspread, "service_account_from_dict", connect)
+    return http, seen
+
+
+KEY = {"private_key": "k", "client_email": "a@b", "token_uri": "x"}
+
+
+@pytest.fixture(autouse=True)
+def fresh_client():
+    google_sheets.reset_client()
+    yield
+    google_sheets.reset_client()
+
+
+def test_client_is_reused_between_loads(monkeypatch):
+    _, seen = fake_client(monkeypatch, {"T": [["ID"]]})
+    connections = []
+    original = google_sheets.gspread.service_account_from_dict
+    monkeypatch.setattr(google_sheets.gspread, "service_account_from_dict",
+                        lambda info, scopes: connections.append(1) or original(info, scopes))
+    google_sheets.fetch_raw("sheet-id", KEY)
+    google_sheets.fetch_raw("sheet-id", KEY)
+    assert len(connections) == 1  # the OAuth token (valid 1 h) is not fetched again on refresh
+    google_sheets.fetch_raw("sheet-id", {**KEY, "client_email": "other@b"})
+    assert len(connections) == 2  # different credentials -> new client
+
+
+def test_fetch_reads_every_tab_in_two_requests(monkeypatch):
+    http, seen = fake_client(monkeypatch, {"T": [["ID", "Name"], ["P001"]], "Empty": []})
+    assert google_sheets.fetch_raw("sheet-id", KEY) == {"T": [["ID", "Name"], ["P001"]], "Empty": []}
     assert seen["scopes"] == ["https://www.googleapis.com/auth/spreadsheets.readonly"]
+    assert [c[0] for c in http.calls] == ["metadata", "values"]
+    assert http.calls[0][2] == {"fields": "sheets.properties.title"}  # titles only, no cell data
+
+
+def test_fetch_quotes_tab_titles(monkeypatch):
+    http, _ = fake_client(monkeypatch, {"Model Architecutre": [["ID"]], "Bob's tab": [["ID"]]})
+    google_sheets.fetch_raw("sheet-id", KEY)
+    assert http.calls[1][2] == ["'Model Architecutre'", "'Bob''s tab'"]
+
+
+def test_short_rows_from_batch_build_the_same_dataset(monkeypatch, raw):
+    trimmed = {title: [row[:max((i + 1 for i, c in enumerate(row) if c), default=0)] for row in rows]
+               for title, rows in raw.items()}
+    fake_client(monkeypatch, trimmed)
+    fetched = build_dataset(google_sheets.fetch_raw("sheet-id", KEY))
+    expected = build_dataset(raw)
+    assert all(fetched.tables[k].equals(expected.tables[k]) for k in expected.tables)
+    assert fetched.template_rows == expected.template_rows
 
 
 def test_fetch_errors_are_safe(monkeypatch):

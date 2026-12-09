@@ -1,7 +1,9 @@
 """ML Literature Survey dashboard. Run: streamlit run app.py"""
+import time
 from datetime import datetime
 
 import streamlit as st
+from streamlit.logger import get_logger
 
 from src import config
 from src.analytics import labels, survey
@@ -12,10 +14,18 @@ st.set_page_config(page_title="ML Literature Survey", layout="wide")
 FILTERS = ["f_years", "f_papers", "f_tasks", "f_datasets"]
 
 
+log = get_logger("survey")  # follows `streamlit run --logger.level`
+
+
 @st.cache_data(ttl=config.CACHE_TTL_SECONDS, show_spinner="Reading Google Sheets…")
 def load():
-    raw = google_sheets.fetch_raw(config.SPREADSHEET_ID, config.service_account_info())
-    return loader.build_dataset(raw), datetime.now()
+    """Dataset, ID -> name maps and load time, built once per load (not on every rerun)."""
+    started = time.perf_counter()
+    data = loader.build_dataset(google_sheets.fetch_raw(config.SPREADSHEET_ID, config.service_account_info()))
+    maps = labels.label_maps(data.tables)  # unfiltered: filters never change a name
+    seconds = time.perf_counter() - started
+    log.info("Spreadsheet loaded in %.2f s", seconds)
+    return data, maps, datetime.now(), seconds
 
 
 @st.cache_resource
@@ -66,7 +76,8 @@ def sidebar_filters(t, maps) -> dict:
 
 page = st.navigation({
     "Survey": [st.Page("views/overview.py", title="Overview", icon=":material/dashboard:", default=True),
-               st.Page("views/papers.py", title="Papers", icon=":material/article:")],
+               st.Page("views/papers.py", title="Papers", icon=":material/article:"),
+               st.Page("views/tables.py", title="Tables", icon=":material/table_view:")],
     "Analysis": [st.Page("views/models.py", title="Models & Training", icon=":material/model_training:"),
                  st.Page("views/data_labels.py", title="Data & Labels", icon=":material/dataset:"),
                  st.Page("views/performance.py", title="Performance", icon=":material/speed:")],
@@ -76,9 +87,9 @@ page = st.navigation({
 
 if st.sidebar.button("Refresh data", key="refresh"):
     load.clear()
-data, loaded_at = current_data()
-st.sidebar.caption(f"Last successful load: {loaded_at:%Y-%m-%d %H:%M:%S}")
-st.session_state["labels"] = labels.label_maps(data.tables)  # unfiltered: filters never change a name
+data, maps, loaded_at, seconds = current_data()
+st.sidebar.caption(f"Last successful load: {loaded_at:%Y-%m-%d %H:%M:%S}, loaded in {seconds:.1f} s")
+st.session_state["labels"] = maps
 selection = sidebar_filters(data.tables, st.session_state["labels"])
 st.session_state["dataset"] = data
 st.session_state["tables"] = survey.apply_filters(data.tables, selection)

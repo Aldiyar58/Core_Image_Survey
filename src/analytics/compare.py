@@ -102,3 +102,12 @@ def pivot_values(selected: pd.DataFrame, by: str) -> pd.DataFrame:
              .agg(lambda v: " / ".join(f"{x:.3f}" for x in v)).unstack(by, fill_value=""))
     cells.columns.name = None
     return cells.reset_index().rename(columns={"Paper label": "Paper", "Model label": "Model"})
+
+
+def facet_rows(data: pd.DataFrame, split: str | None, order: list[str]) -> dict:
+    """Panel value -> its own chart rows, in `order` (so a panel never lists another panel's models)."""
+    if not split:
+        present = set(data["Row"])
+        return {None: [row for row in order if row in present]}
+    return {value: [row for row in order if row in set(part["Row"])]
+            for value, part in sorted(data.groupby(split), key=lambda item: str(item[0]))}

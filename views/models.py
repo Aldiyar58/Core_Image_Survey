@@ -64,6 +64,10 @@ with ui.block("Numeric hyperparameters", f"{len(table)} configurations; text rul
                 st.write("Not reported.")
                 continue
             points = points.assign(Paper=points["Paper_ID"].map(paper_name), Model=points["Model_ID"].map(model_name))
+            if len(points) == 1:
+                only = points.iloc[0]
+                ui.single_value(name, f"{only['value']:g}", f"{only['Config_ID']} · {only['Model']} · {only['Paper']}")
+                continue
             figure = px.strip(points, x="value", y="Paper", hover_data=["Config_ID", "Model"],
                               color_discrete_sequence=[ui.accent()], log_x=name == "LR")
             figure.update_traces(marker_size=10)

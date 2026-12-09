@@ -128,8 +128,13 @@ def _column_modes(columns: list[str], key: str) -> dict[str, str]:
     return modes
 
 
-def table_with_download(table: pd.DataFrame, key: str, own: str | None = None, **options) -> None:
-    """Table with per-column ID/name choice and a CSV of what is shown (plus the replaced IDs)."""
+def table_with_download(table: pd.DataFrame, key: str, own: str | None = None, table_key: str | None = None,
+                        **options):
+    """Table with per-column ID/name choice and a CSV of what is shown (plus the replaced IDs).
+
+    `table_key` is the st.dataframe widget key (needed with `on_select`). Returns what st.dataframe returns
+    (the selection state when `on_select` is passed). Rows keep their order.
+    """
     columns = labels.id_columns(table, own)
     maps = st.session_state.get("labels")
     shown = export = table
@@ -138,7 +143,14 @@ def table_with_download(table: pd.DataFrame, key: str, own: str | None = None, *
             shown, export = labels.relabel(table, _column_modes(columns, key), maps)
         st.download_button("CSV", to_csv_bytes(export), file_name=f"{key}.csv", mime="text/csv", key=f"dl_{key}",
                            icon=":material/download:", help="Download this table as CSV")
-    st.dataframe(shown, hide_index=True, **options)
+    return st.dataframe(shown, hide_index=True, key=table_key, **options)
+
+
+def single_value(label: str, value: str, detail: str = "") -> None:
+    """One data point as a number card: a chart with a single dot says less and takes more room."""
+    st.metric(label, value, border=True)
+    if detail:
+        st.caption(detail)
 
 
 def show(figure, height: int = 320) -> None:

@@ -55,3 +55,32 @@
 
 ## 2026-12-08 — ARCHIVE (dashboard-redesign-compare)
 - Задача COMPLETE, `archive/archive-dashboard-redesign-compare.md`.
+
+## 2026-12-08 — VAN (tables-cache-polish)
+- Задача: страница Tables (все листы, включая Feature Extraction / Label Generation), кэш и первая загрузка, Split by = Paper, одна точка → текст, проверка палитры. Level 3.
+- Прочитаны app.py, views/data_labels.py, src/data/google_sheets.py, рефлексии. Код не менялся, тесты не запускались.
+- Решения пользователя: новая страница Tables; все доработки из рефлексии.
+
+## 2026-12-08 — PLAN (tables-cache-polish)
+- Прочитаны ui.py, loader.py, config.py, views/compare.py, models.py, performance.py, tests/test_app.py.
+- Версии: gspread 6.2.1 (есть values_batch_get), Streamlit 1.68.0, Node v24.14.1; validate_palette.js найден в bundled-skills dataviz.
+- PoC (живая таблица, только чтение): текущий fetch_raw 8.2 с; лёгкие метаданные 0.35 с + values_batch_get 0.4 с; build_dataset совпадает по всем 7 таблицам.
+- План C1–C6 записан в tasks.md; creative нужен только для страницы Tables. Код не менялся, pytest не запускался.
+
+## 2026-12-08 — CREATIVE (tables-cache-polish)
+- Проверены API Streamlit 1.68.0: st.dataframe (on_select, single-row, row_height), TextColumn (width, без переноса), st.tabs (рисует все вкладки), segmented_control (wrap).
+- Создан creative/creative-tables.md: 5 решений (выбор листа, фильтры, поиск, длинный текст, навигация), состояния, тесты. Код не менялся.
+
+## 2026-12-08 — BUILD (tables-cache-polish)
+- Команды: `pytest -q tests` по фазам (104 → 107 → 110 → 126 → 129 → 132 passed); живой `fetch_raw` и пошаговые замеры; `streamlit run app.py --logger.level info` (остановлен); `node validate_palette.js` (light/dark, adjacent и all pairs); Chrome.
+- Перед каждой фазой тесты падали (красный прогон), кроме исправлений вида после браузера (Compare spacing/легенда/диапазон y).
+- Хук Fact-Forcing отклонял первые правки файлов; одна отклонённая правка в паре дала временно 10 падений (вызов без определения) — повторена.
+- README: разделы Tables, Загрузка, Split by Paper, одна точка; «8 страниц».
+- Палитра не проходит all-pairs; пользователь решил оставить как есть (ограничение в README).
+
+## 2026-12-08 — REFLECT (tables-cache-polish)
+- Создан `reflection/reflection-tables-cache-polish.md`: сравнение с планом, отклонения (кэш OAuth-клиента сверх плана, «Empty: …» в карточке), уроки, непроверенное.
+- Код и тесты не менялись; команды не запускались (последний прогон BUILD: 132 passed).
+
+## 2026-12-08 — ARCHIVE (tables-cache-polish)
+- Задача COMPLETE, `archive/archive-tables-cache-polish.md`. tasks.md и activeContext.md сброшены для следующей задачи.

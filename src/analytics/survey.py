@@ -1,6 +1,7 @@
 """Pure counting, filtering and joining functions. Each count names its entity."""
 import pandas as pd
 
+from src.analytics import labels
 from src.data import parsing
 
 Tables = dict[str, pd.DataFrame]
@@ -98,3 +99,32 @@ def tasks_without_models(t: Tables) -> pd.DataFrame:
 
 def to_csv_bytes(table: pd.DataFrame) -> bytes:
     return table.to_csv(index=False).encode("utf-8-sig")
+
+
+def search_rows(table: pd.DataFrame, query: str, maps: labels.Maps) -> pd.DataFrame:
+    """Rows where any cell, or the name behind an ID cell, contains the query (case-insensitive)."""
+    needle = query.strip().lower()
+    if not needle or table.empty:
+        return table
+    hit = pd.Series(False, index=table.index)
+    for column in table.columns:
+        text = table[column].astype(str)
+        if column in labels.ENTITY:
+            names = maps.get(labels.ENTITY[column], {})
+            text = text + " " + table[column].map(lambda v: names.get(v, ""))
+        hit |= text.str.lower().str.contains(needle, regex=False)
+    return table[hit]
+
+
+def record_fields(record: dict, maps: labels.Maps) -> tuple[list[tuple[str, str]], list[str]]:
+    """(filled fields as (column, text), names of blank columns) for a record card; IDs read 'ID · name'."""
+    filled, empty = [], []
+    for column, value in record.items():
+        text = "" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value).strip()
+        if not text:
+            empty.append(column)
+        elif column in labels.ENTITY:
+            filled.append((column, labels.option_label(text, maps, labels.ENTITY[column])))
+        else:
+            filled.append((column, text))
+    return filled, empty
